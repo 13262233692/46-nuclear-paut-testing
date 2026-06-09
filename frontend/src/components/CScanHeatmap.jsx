@@ -6,13 +6,17 @@ const ZOOM_LEVELS = [0.5, 1, 2]
 const COLOR_BAR_WIDTH = 20
 const MAX_PENDING_QUEUE = 1024
 const BATCH_PROCESS_LIMIT = 128
+const MAX_GRID_DATA = 65536
 
-const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height, onConsumed }, ref) {
+const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height, onConsumed, onROISelected }, ref) {
   const canvasRef = useRef(null)
   const offscreenRef = useRef(null)
   const rafRef = useRef(null)
   const pendingDataRef = useRef([])
   const consumedRef = useRef(0)
+  const gridDataRef = useRef([])
+  const selectionModeRef = useRef(false)
+
   const stateRef = useRef({
     scrollOffsetX: 0,
     scrollOffsetY: 0,
@@ -22,12 +26,17 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height, onConsume
     maxAmplitude: 0,
     totalScanWidth: 0,
     isPanning: false,
+    isSelecting: false,
     panStartX: 0,
     panStartY: 0,
     panStartOffsetX: 0,
     panStartOffsetY: 0,
     autoScroll: true,
     droppedFrames: 0,
+    selectionStartPx: null,
+    selectionEndPx: null,
+    roiBounds: null,
+    sizingResult: null,
   })
 
   const [zoomIndex, setZoomIndex] = useState(1)
@@ -37,7 +46,15 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height, onConsume
     maxAmp: 0,
     queueLen: 0,
     dropped: 0,
+    selectMode: false,
   })
+
+  const pixelToEncoder = useCallback((pxX, pxY) => {
+    const state = stateRef.current
+    const encX = (pxX + state.scrollOffsetX) * state.mmPerPixel
+    const encY = (pxY + state.scrollOffsetY) * state.mmPerPixel
+    return { x: encX, y: encY }
+  }, [])
 
   const ensureOffscreenSize = useCallback((canvas, neededWidth, neededHeight) => {
     const curW = canvas.width
@@ -87,6 +104,19 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height, onConsume
         if (data.encoderX > state.maxEncoderX) state.maxEncoderX = data.encoderX
         if (data.encoderY > state.maxEncoderY) state.maxEncoderY = data.encoderY
         if (peakAmp > state.maxAmplitude) state.maxAmplitude = peakAmp
+
+        if (gridDataRef.current.length < MAX_GRID_DATA) {
+          gridDataRef.current.push({
+            encoderX: data.encoderX,
+            encoderY: data.encoderY,
+            peakAmplitude: peakAmp,
+            peakIndex: data.peakIndex,
+            sampleRate: data.sampleRate,
+            sampleCount: data.sampleCount,
+            amplitudes: data.amplitudes,
+          })
+        }
+
         processed++
       }
 
@@ -122,6 +152,86 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height, onConsume
       0, 0, viewW, viewH
     )
 
+    if (state.selectionStartPx && state.selectionEndPx) {
+      const sx = Math.min(state.selectionStartPx.x, state.selectionEndPx.x)
+      const sy = Math.min(state.selectionStartPx.y, state.selectionEndPx.y)
+      const sw = Math.abs(state.selectionEndPx.x - state.selectionStartPx.x)
+      const sh = Math.abs(state.selectionEndPx.y - state.selectionStartPx.y)
+
+      ctx.strokeStyle = '#00ffff'
+      ctx.lineWidth = 2
+      ctx.setLineDash([6, 3])
+      ctx.strokeRect(sx, sy, sw, sh)
+      ctx.setLineDash([])
+
+      ctx.fillStyle = 'rgba(0, 255, 255, 0.08)'
+      ctx.fillRect(sx, sy, sw, sh)
+    }
+
+    if (state.roiBounds) {
+      const rb = state.roiBounds
+      const rx = rb.xMin / mmPerPixel - state.scrollOffsetX
+      const ry = rb.yMin / mmPerPixel - state.scrollOffsetY
+      const rw = (rb.xMax - rb.xMin) / mmPerPixel
+      const rh = (rb.yMax - rb.yMin) / mmPerPixel
+
+      ctx.strokeStyle = '#00ffff'
+      ctx.lineWidth = 2
+      ctx.strokeRect(rx, ry, rw, rh)
+    }
+
+    if (state.sizingResult) {
+      const sr = state.sizingResult
+      const bp = sr.boundaryPoints
+      const mmPP = mmPerPixel
+
+      drawCrosshair(ctx,
+        bp.xMinus / mmPP - state.scrollOffsetX,
+        sr.peakEncoderY / mmPP - state.scrollOffsetY,
+        '#ff8800'
+      )
+      drawCrosshair(ctx,
+        bp.xPlus / mmPP - state.scrollOffsetX,
+        sr.peakEncoderY / mmPP - state.scrollOffsetY,
+        '#ff8800'
+      )
+      drawCrosshair(ctx,
+        sr.peakEncoderX / mmPP - state.scrollOffsetX,
+        bp.yMinus / mmPP - state.scrollOffsetY,
+        '#ff8800'
+      )
+      drawCrosshair(ctx,
+        sr.peakEncoderX / mmPP - state.scrollOffsetX,
+        bp.yPlus / mmPP - state.scrollOffsetY,
+        '#ff8800'
+      )
+
+      drawCrosshair(ctx,
+        sr.peakEncoderX / mmPP - state.scrollOffsetX,
+        sr.peakEncoderY / mmPP - state.scrollOffsetY,
+        '#ff3333'
+      )
+
+      const peakPxX = sr.peakEncoderX / mmPP - state.scrollOffsetX
+      const peakPxY = sr.peakEncoderY / mmPP - state.scrollOffsetY
+
+      ctx.strokeStyle = '#00ffff'
+      ctx.lineWidth = 1
+      ctx.setLineDash([4, 4])
+
+      ctx.beginPath()
+      ctx.moveTo(bp.xMinus / mmPP - state.scrollOffsetX, peakPxY)
+      ctx.lineTo(bp.xPlus / mmPP - state.scrollOffsetX, peakPxY)
+      ctx.stroke()
+
+      ctx.beginPath()
+      ctx.moveTo(peakPxX, bp.yMinus / mmPP - state.scrollOffsetY)
+      ctx.lineTo(peakPxX, bp.yPlus / mmPP - state.scrollOffsetY)
+      ctx.stroke()
+
+      ctx.setLineDash([])
+    }
+
     ctx.fillStyle = 'rgba(255,255,255,0.7)'
     ctx.font = '11px monospace'
     ctx.fillText(`X: ${(state.scrollOffsetX * mmPerPixel).toFixed(1)} mm`, 4, viewH - 8)
@@ -134,10 +244,11 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height, onConsume
       maxAmp: state.maxAmplitude,
       queueLen: pendingDataRef.current.length,
       dropped: state.droppedFrames,
+      selectMode: selectionModeRef.current,
     })
 
     rafRef.current = requestAnimationFrame(renderFrame)
-  }, [width, height, ensureOffscreenSize, onConsumed])
+  }, [width, height, ensureOffscreenSize, onConsumed, pixelToEncoder])
 
   useEffect(() => {
     const offscreen = document.createElement('canvas')
@@ -165,30 +276,103 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height, onConsume
     }
   }, [])
 
-  useImperativeHandle(ref, () => ({ addData }), [addData])
+  const getGridData = useCallback(() => {
+    return gridDataRef.current
+  }, [])
+
+  const setSizingResult = useCallback((result) => {
+    stateRef.current.sizingResult = result
+  }, [])
+
+  const clearSizingResult = useCallback(() => {
+    stateRef.current.sizingResult = null
+    stateRef.current.roiBounds = null
+  }, [])
+
+  const toggleSelectionMode = useCallback(() => {
+    selectionModeRef.current = !selectionModeRef.current
+  }, [])
+
+  useImperativeHandle(ref, () => ({
+    addData,
+    getGridData,
+    setSizingResult,
+    clearSizingResult,
+    toggleSelectionMode,
+    isSelectionMode: () => selectionModeRef.current,
+  }), [addData, getGridData, setSizingResult, clearSizingResult, toggleSelectionMode])
+
+  const getCanvasCoords = useCallback((e) => {
+    const rect = canvasRef.current.getBoundingClientRect()
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+    }
+  }, [])
 
   const handleMouseDown = useCallback((e) => {
     const state = stateRef.current
+    const pt = getCanvasCoords(e)
+
+    if (selectionModeRef.current) {
+      state.isSelecting = true
+      state.selectionStartPx = pt
+      state.selectionEndPx = pt
+      return
+    }
+
     state.isPanning = true
     state.panStartX = e.clientX
     state.panStartY = e.clientY
     state.panStartOffsetX = state.scrollOffsetX
     state.panStartOffsetY = state.scrollOffsetY
     state.autoScroll = false
-  }, [])
+  }, [getCanvasCoords])
 
   const handleMouseMove = useCallback((e) => {
     const state = stateRef.current
+    if (state.isSelecting) {
+      state.selectionEndPx = getCanvasCoords(e)
+      return
+    }
     if (!state.isPanning) return
     const dx = e.clientX - state.panStartX
     const dy = e.clientY - state.panStartY
     state.scrollOffsetX = Math.max(0, state.panStartOffsetX - dx)
     state.scrollOffsetY = Math.max(0, state.panStartOffsetY - dy)
-  }, [])
+  }, [getCanvasCoords])
 
   const handleMouseUp = useCallback(() => {
-    stateRef.current.isPanning = false
-  }, [])
+    const state = stateRef.current
+    if (state.isSelecting && state.selectionStartPx && state.selectionEndPx) {
+      const startEnc = pixelToEncoder(
+        Math.min(state.selectionStartPx.x, state.selectionEndPx.x),
+        Math.min(state.selectionStartPx.y, state.selectionEndPx.y)
+      )
+      const endEnc = pixelToEncoder(
+        Math.max(state.selectionStartPx.x, state.selectionEndPx.x),
+        Math.max(state.selectionStartPx.y, state.selectionEndPx.y)
+      )
+
+      const dx = Math.abs(state.selectionEndPx.x - state.selectionStartPx.x)
+      const dy = Math.abs(state.selectionEndPx.y - state.selectionStartPx.y)
+
+      if (dx > 5 && dy > 5 && onROISelected) {
+        onROISelected({
+          startX: startEnc.x,
+          startY: startEnc.y,
+          endX: endEnc.x,
+          endY: endEnc.y,
+        })
+      }
+
+      state.isSelecting = false
+      state.selectionStartPx = null
+      state.selectionEndPx = null
+      return
+    }
+    state.isPanning = false
+  }, [pixelToEncoder, onROISelected])
 
   const handleZoomIn = useCallback(() => {
     setZoomIndex((i) => Math.min(i + 1, ZOOM_LEVELS.length - 1))
@@ -202,6 +386,17 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height, onConsume
     stateRef.current.autoScroll = true
   }, [])
 
+  const handleToggleSelect = useCallback(() => {
+    selectionModeRef.current = !selectionModeRef.current
+  }, [])
+
+  const handleClearROI = useCallback(() => {
+    stateRef.current.sizingResult = null
+    stateRef.current.roiBounds = null
+    stateRef.current.selectionStartPx = null
+    stateRef.current.selectionEndPx = null
+  }, [])
+
   return (
     <div className="cscan-container">
       <canvas
@@ -212,6 +407,7 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height, onConsume
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseUp}
+        className={selectionModeRef.current ? 'select-mode' : ''}
       />
       <div className="cscan-stats">
         <div>扫描宽度: {stats.scanWidth} mm</div>
@@ -225,12 +421,34 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height, onConsume
         <button onClick={handleZoomIn}>+</button>
         <button onClick={handleZoomOut}>-</button>
         <button onClick={handleAutoScroll}>自动</button>
+        <button
+          onClick={handleToggleSelect}
+          className={selectionModeRef.current ? 'active' : ''}
+          title="拉框选区模式"
+        >
+          □
+        </button>
+        <button onClick={handleClearROI} title="清除选区">✕</button>
       </div>
     </div>
   )
 })
 
 export default CScanHeatmap
+
+function drawCrosshair(ctx, x, y, color) {
+  const size = 8
+  ctx.strokeStyle = color
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.moveTo(x - size, y)
+  ctx.lineTo(x + size, y)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(x, y - size)
+  ctx.lineTo(x, y + size)
+  ctx.stroke()
+}
 
 function drawColorBar(ctx, x, y, w, h) {
   for (let i = 0; i < h; i++) {

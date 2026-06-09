@@ -13,6 +13,16 @@
   cursor: grabbing;
 }
 
+.cscan-container canvas.select-mode {
+  cursor: crosshair;
+}
+
+.cscan-controls button.active {
+  background: rgba(0, 255, 255, 0.2);
+  border-color: #00ffff;
+  color: #00ffff;
+}
+
 .cscan-stats {
   position: absolute;
   top: 8px;

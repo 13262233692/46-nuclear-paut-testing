@@ -1,0 +1,182 @@
+.defect-panel {
+  padding: 12px 14px;
+  background: #0d0d14;
+  overflow-y: auto;
+  height: 100%;
+}
+
+.defect-panel.empty {
+  display: flex;
+  flex-direction: column;
+}
+
+.defect-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.defect-panel-header h3 {
+  margin: 0;
+  font-size: 13px;
+  color: #8892b0;
+  font-weight: 500;
+  letter-spacing: 1px;
+}
+
+.defect-close {
+  background: none;
+  border: 1px solid #1a1a2e;
+  color: #5a6080;
+  font-size: 12px;
+  width: 22px;
+  height: 22px;
+  cursor: pointer;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.defect-close:hover {
+  background: rgba(255, 51, 51, 0.2);
+  border-color: #ff3333;
+  color: #ff3333;
+}
+
+.defect-panel-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #3a3a5a;
+  font-size: 12px;
+  text-align: center;
+  line-height: 1.8;
+}
+
+.defect-level {
+  border: 2px solid;
+  border-radius: 6px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  background: rgba(10, 10, 15, 0.6);
+}
+
+.level-badge {
+  font-size: 13px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 3px;
+  color: #0a0a0f;
+  letter-spacing: 1px;
+}
+
+.level-verdict {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
+
+.defect-dims {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.dim-item {
+  flex: 1;
+  background: rgba(26, 26, 46, 0.6);
+  border: 1px solid #1a1a2e;
+  border-radius: 4px;
+  padding: 8px;
+  text-align: center;
+}
+
+.dim-label {
+  display: block;
+  font-size: 10px;
+  color: #5a6080;
+  margin-bottom: 4px;
+}
+
+.dim-value {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  color: #ccd6f6;
+  font-variant-numeric: tabular-nums;
+}
+
+.dim-value.highlight {
+  color: #ff8800;
+}
+
+.section-title {
+  font-size: 10px;
+  color: #5a6080;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #12121e;
+}
+
+.defect-6db {
+  margin-bottom: 14px;
+}
+
+.boundary-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+  font-size: 11px;
+  color: #8892b0;
+  font-variant-numeric: tabular-nums;
+}
+
+.defect-params {
+  margin-bottom: 14px;
+}
+
+.defect-params .param-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 0;
+  border-bottom: 1px solid #12121e;
+}
+
+.defect-params .param-label {
+  font-size: 11px;
+  color: #5a6080;
+}
+
+.defect-params .param-value {
+  font-size: 11px;
+  color: #ccd6f6;
+  font-variant-numeric: tabular-nums;
+}
+
+.defect-report {
+  margin-top: 8px;
+}
+
+.report-text {
+  font-family: monospace;
+  font-size: 10px;
+  line-height: 1.5;
+  color: #8892b0;
+  background: #080810;
+  border: 1px solid #1a1a2e;
+  border-radius: 4px;
+  padding: 10px;
+  white-space: pre;
+  overflow-x: auto;
+  margin: 0;
+}

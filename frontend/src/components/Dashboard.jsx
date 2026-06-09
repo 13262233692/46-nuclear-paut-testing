@@ -1,7 +1,9 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
 import CScanHeatmap from './CScanHeatmap'
 import AScanWaveform from './AScanWaveform'
+import DefectSizingPanel from './DefectSizingPanel'
 import wsService from '../services/websocket'
+import { computeDefectSizing } from '../utils/defectSizing'
 import './Dashboard.css'
 
 const DEFECT_THRESHOLD = 45000
@@ -10,6 +12,7 @@ const CREDIT_LOW_WATERMARK = 32
 
 export default function Dashboard() {
   const [connected, setConnected] = useState(false)
+  const [sizingResult, setSizingResult] = useState(null)
   const [params, setParams] = useState({
     sampleRate: 0,
     encoderX: 0,
@@ -70,6 +73,30 @@ export default function Dashboard() {
     }
   }, [handleAscanData])
 
+  const handleROISelected = useCallback((roiBounds) => {
+    if (!cscanRef.current) return
+
+    const gridData = cscanRef.current.getGridData()
+    if (!gridData || gridData.length === 0) return
+
+    const result = computeDefectSizing(gridData, roiBounds)
+    if (result) {
+      setSizingResult(result)
+      cscanRef.current.setSizingResult(result)
+
+      if (ascanRef.current && result.ascanRef) {
+        ascanRef.current.updateData(result.ascanRef)
+      }
+    }
+  }, [])
+
+  const handleCloseSizing = useCallback(() => {
+    setSizingResult(null)
+    if (cscanRef.current) {
+      cscanRef.current.clearSizingResult()
+    }
+  }, [])
+
   const [dimensions, setDimensions] = useState({ w: 800, h: 600 })
 
   useEffect(() => {
@@ -83,10 +110,10 @@ export default function Dashboard() {
     return () => window.removeEventListener('resize', updateSize)
   }, [])
 
-  const cscanW = Math.floor(dimensions.w * 0.7)
+  const cscanW = Math.floor(dimensions.w * 0.6)
   const cscanH = dimensions.h
-  const ascanW = Math.floor(dimensions.w * 0.3)
-  const ascanH = Math.floor(dimensions.h * 0.5)
+  const ascanW = Math.floor(dimensions.w * 0.4)
+  const ascanH = Math.floor(dimensions.h * 0.35)
 
   return (
     <div className="dashboard">
@@ -103,11 +130,23 @@ export default function Dashboard() {
 
       <div className="dashboard-main" ref={containerRef}>
         <div className="dashboard-cscan">
-          <CScanHeatmap ref={cscanRef} width={cscanW} height={cscanH} onConsumed={handleConsumed} />
+          <CScanHeatmap
+            ref={cscanRef}
+            width={cscanW}
+            height={cscanH}
+            onConsumed={handleConsumed}
+            onROISelected={handleROISelected}
+          />
         </div>
         <div className="dashboard-right">
           <div className="dashboard-ascan">
             <AScanWaveform ref={ascanRef} width={ascanW} height={ascanH} />
+          </div>
+          <div className="dashboard-defect-panel">
+            <DefectSizingPanel
+              sizingResult={sizingResult}
+              onClose={handleCloseSizing}
+            />
           </div>
           <div className="dashboard-params">
             <h3>扫描参数</h3>

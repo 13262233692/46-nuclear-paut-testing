@@ -67,14 +67,14 @@
 }
 
 .dashboard-cscan {
-  flex: 7;
+  flex: 6;
   min-width: 0;
   border-right: 1px solid #1a1a2e;
   overflow: hidden;
 }
 
 .dashboard-right {
-  flex: 3;
+  flex: 4;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -82,6 +82,13 @@
 }
 
 .dashboard-ascan {
+  flex-shrink: 0;
+  min-height: 0;
+  border-bottom: 1px solid #1a1a2e;
+  overflow: hidden;
+}
+
+.dashboard-defect-panel {
   flex: 1;
   min-height: 0;
   border-bottom: 1px solid #1a1a2e;
