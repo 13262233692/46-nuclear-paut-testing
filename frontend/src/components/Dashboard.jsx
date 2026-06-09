@@ -1,0 +1,124 @@
+import { useRef, useEffect, useState, useCallback } from 'react'
+import CScanHeatmap from './CScanHeatmap'
+import AScanWaveform from './AScanWaveform'
+import wsService from '../services/websocket'
+import './Dashboard.css'
+
+const DEFECT_THRESHOLD = 45000
+
+export default function Dashboard() {
+  const [connected, setConnected] = useState(false)
+  const [params, setParams] = useState({
+    sampleRate: 0,
+    encoderX: 0,
+    encoderY: 0,
+    peakAmplitude: 0,
+    totalScanDistance: 0,
+    defectCount: 0,
+  })
+  const containerRef = useRef(null)
+  const cscanRef = useRef(null)
+  const ascanRef = useRef(null)
+  const defectCountRef = useRef(0)
+
+  const handleAscanData = useCallback((data) => {
+    if (cscanRef.current) {
+      cscanRef.current.addData(data)
+    }
+    if (ascanRef.current) {
+      ascanRef.current.updateData(data)
+    }
+
+    if (data.peakAmplitude > DEFECT_THRESHOLD) {
+      defectCountRef.current++
+    }
+
+    setParams((prev) => ({
+      sampleRate: data.sampleRate || prev.sampleRate,
+      encoderX: data.encoderX,
+      encoderY: data.encoderY,
+      peakAmplitude: data.peakAmplitude,
+      totalScanDistance: Math.max(prev.totalScanDistance, data.encoderX),
+      defectCount: defectCountRef.current,
+    }))
+  }, [])
+
+  useEffect(() => {
+    const unsubAscan = wsService.onAscanData(handleAscanData)
+    const unsubConn = wsService.onConnectionChange(setConnected)
+    wsService.connect()
+
+    return () => {
+      unsubAscan()
+      unsubConn()
+      wsService.disconnect()
+    }
+  }, [handleAscanData])
+
+  const [dimensions, setDimensions] = useState({ w: 800, h: 600 })
+
+  useEffect(() => {
+    const updateSize = () => {
+      if (!containerRef.current) return
+      const rect = containerRef.current.getBoundingClientRect()
+      setDimensions({ w: Math.floor(rect.width), h: Math.floor(rect.height) })
+    }
+    updateSize()
+    window.addEventListener('resize', updateSize)
+    return () => window.removeEventListener('resize', updateSize)
+  }, [])
+
+  const cscanW = Math.floor(dimensions.w * 0.7)
+  const cscanH = dimensions.h
+  const ascanW = Math.floor(dimensions.w * 0.3)
+  const ascanH = Math.floor(dimensions.h * 0.5)
+
+  return (
+    <div className="dashboard">
+      <header className="dashboard-header">
+        <h1 className="dashboard-title">PAUT 核安全检测系统</h1>
+        <div className="dashboard-status">
+          <span className={`status-dot ${connected ? 'connected' : 'disconnected'}`} />
+          <span>{connected ? '已连接' : '未连接'}</span>
+        </div>
+        <div className="dashboard-device">
+          设备: PAUT-64-128 | 通道: 64 | 频率: 5MHz
+        </div>
+      </header>
+
+      <div className="dashboard-main" ref={containerRef}>
+        <div className="dashboard-cscan">
+          <CScanHeatmap ref={cscanRef} width={cscanW} height={cscanH} />
+        </div>
+        <div className="dashboard-right">
+          <div className="dashboard-ascan">
+            <AScanWaveform ref={ascanRef} width={ascanW} height={ascanH} />
+          </div>
+          <div className="dashboard-params">
+            <h3>扫描参数</h3>
+            <div className="param-row">
+              <span className="param-label">采样率</span>
+              <span className="param-value">{params.sampleRate ? (params.sampleRate / 1e6).toFixed(1) + ' MHz' : '--'}</span>
+            </div>
+            <div className="param-row">
+              <span className="param-label">编码器位置</span>
+              <span className="param-value">{params.encoderX.toFixed(2)} × {params.encoderY.toFixed(2)} mm</span>
+            </div>
+            <div className="param-row">
+              <span className="param-label">峰值幅值</span>
+              <span className="param-value">{params.peakAmplitude}</span>
+            </div>
+            <div className="param-row">
+              <span className="param-label">扫描距离</span>
+              <span className="param-value">{params.totalScanDistance.toFixed(1)} mm</span>
+            </div>
+            <div className="param-row">
+              <span className="param-label">缺陷计数</span>
+              <span className="param-value defect">{params.defectCount}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,9 @@
+.ascan-container {
+  position: relative;
+  background: #0a0a0f;
+  overflow: hidden;
+}
+
+.ascan-container canvas {
+  display: block;
+}
