@@ -13,6 +13,7 @@ import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.handler.codec.http.HttpObjectAggregator;
 import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
+import io.netty.handler.flush.FlushConsolidationHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,6 +22,8 @@ public class PautServer {
     private static final Logger logger = LoggerFactory.getLogger(PautServer.class);
     private static final int TCP_PORT = 9000;
     private static final int WS_PORT = 8080;
+    private static final int WRITE_BUFFER_LOW_WATERMARK = 32 * 1024;
+    private static final int WRITE_BUFFER_HIGH_WATERMARK = 256 * 1024;
 
     public static void main(String[] args) {
         EventLoopGroup tcpBossGroup = new NioEventLoopGroup(1);
@@ -56,10 +59,13 @@ public class PautServer {
                     .channel(NioServerSocketChannel.class)
                     .option(ChannelOption.SO_BACKLOG, 128)
                     .childOption(ChannelOption.SO_KEEPALIVE, true)
+                    .childOption(ChannelOption.WRITE_BUFFER_WATER_MARK,
+                            new io.netty.channel.WriteBufferWaterMark(WRITE_BUFFER_LOW_WATERMARK, WRITE_BUFFER_HIGH_WATERMARK))
                     .childHandler(new ChannelInitializer<SocketChannel>() {
                         @Override
                         protected void initChannel(SocketChannel ch) throws Exception {
                             ch.pipeline()
+                                    .addLast(new FlushConsolidationHandler(256, true))
                                     .addLast(new HttpServerCodec())
                                     .addLast(new HttpObjectAggregator(65536))
                                     .addLast(new WebSocketServerProtocolHandler("/ws"))

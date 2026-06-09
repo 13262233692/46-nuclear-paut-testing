@@ -4,12 +4,15 @@ import './CScanHeatmap.css'
 
 const ZOOM_LEVELS = [0.5, 1, 2]
 const COLOR_BAR_WIDTH = 20
+const MAX_PENDING_QUEUE = 1024
+const BATCH_PROCESS_LIMIT = 128
 
-const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height }, ref) {
+const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height, onConsumed }, ref) {
   const canvasRef = useRef(null)
   const offscreenRef = useRef(null)
   const rafRef = useRef(null)
   const pendingDataRef = useRef([])
+  const consumedRef = useRef(0)
   const stateRef = useRef({
     scrollOffsetX: 0,
     scrollOffsetY: 0,
@@ -24,6 +27,7 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height }, ref) {
     panStartOffsetX: 0,
     panStartOffsetY: 0,
     autoScroll: true,
+    droppedFrames: 0,
   })
 
   const [zoomIndex, setZoomIndex] = useState(1)
@@ -31,6 +35,8 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height }, ref) {
     scanWidth: 0,
     position: '0.0, 0.0',
     maxAmp: 0,
+    queueLen: 0,
+    dropped: 0,
   })
 
   const ensureOffscreenSize = useCallback((canvas, neededWidth, neededHeight) => {
@@ -60,8 +66,10 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height }, ref) {
     const mmPerPixel = state.mmPerPixel
     const pending = pendingDataRef.current
 
+    let processed = 0
     if (pending.length > 0) {
-      for (let i = 0; i < pending.length; i++) {
+      const limit = Math.min(pending.length, BATCH_PROCESS_LIMIT)
+      for (let i = 0; i < limit; i++) {
         const data = pending[i]
         const col = Math.floor(data.encoderX / mmPerPixel)
         const row = Math.floor(data.encoderY / mmPerPixel)
@@ -79,10 +87,22 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height }, ref) {
         if (data.encoderX > state.maxEncoderX) state.maxEncoderX = data.encoderX
         if (data.encoderY > state.maxEncoderY) state.maxEncoderY = data.encoderY
         if (peakAmp > state.maxAmplitude) state.maxAmplitude = peakAmp
+        processed++
+      }
+
+      if (pending.length > limit) {
+        state.droppedFrames += pending.length - limit
       }
 
       state.totalScanWidth = state.maxEncoderX
       pendingDataRef.current = []
+    }
+
+    if (processed > 0) {
+      consumedRef.current += processed
+      if (onConsumed) {
+        onConsumed(processed)
+      }
     }
 
     const viewW = width - COLOR_BAR_WIDTH
@@ -104,7 +124,7 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height }, ref) {
 
     ctx.fillStyle = 'rgba(255,255,255,0.7)'
     ctx.font = '11px monospace'
-    ctx.fillText(`X: ${state.scrollOffsetX * mmPerPixel.toFixed(1)} mm`, 4, viewH - 8)
+    ctx.fillText(`X: ${(state.scrollOffsetX * mmPerPixel).toFixed(1)} mm`, 4, viewH - 8)
 
     drawColorBar(ctx, viewW, 0, COLOR_BAR_WIDTH, viewH)
 
@@ -112,10 +132,12 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height }, ref) {
       scanWidth: state.totalScanWidth.toFixed(1),
       position: `${state.maxEncoderX.toFixed(1)}, ${state.maxEncoderY.toFixed(1)}`,
       maxAmp: state.maxAmplitude,
+      queueLen: pendingDataRef.current.length,
+      dropped: state.droppedFrames,
     })
 
     rafRef.current = requestAnimationFrame(renderFrame)
-  }, [width, height, ensureOffscreenSize])
+  }, [width, height, ensureOffscreenSize, onConsumed])
 
   useEffect(() => {
     const offscreen = document.createElement('canvas')
@@ -136,7 +158,11 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height }, ref) {
   }, [zoomIndex])
 
   const addData = useCallback((data) => {
-    pendingDataRef.current.push(data)
+    if (pendingDataRef.current.length < MAX_PENDING_QUEUE) {
+      pendingDataRef.current.push(data)
+    } else {
+      stateRef.current.droppedFrames++
+    }
   }, [])
 
   useImperativeHandle(ref, () => ({ addData }), [addData])
@@ -191,6 +217,8 @@ const CScanHeatmap = forwardRef(function CScanHeatmap({ width, height }, ref) {
         <div>扫描宽度: {stats.scanWidth} mm</div>
         <div>当前位置: {stats.position} mm</div>
         <div>最大幅值: {stats.maxAmp}</div>
+        <div>队列: {stats.queueLen}</div>
+        <div>丢弃帧: {stats.dropped}</div>
         <div>缩放: {ZOOM_LEVELS[zoomIndex]}x</div>
       </div>
       <div className="cscan-controls">

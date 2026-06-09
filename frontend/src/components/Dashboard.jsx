@@ -5,6 +5,8 @@ import wsService from '../services/websocket'
 import './Dashboard.css'
 
 const DEFECT_THRESHOLD = 45000
+const CREDIT_WINDOW = 128
+const CREDIT_LOW_WATERMARK = 32
 
 export default function Dashboard() {
   const [connected, setConnected] = useState(false)
@@ -15,11 +17,21 @@ export default function Dashboard() {
     peakAmplitude: 0,
     totalScanDistance: 0,
     defectCount: 0,
+    queueLen: 0,
   })
   const containerRef = useRef(null)
   const cscanRef = useRef(null)
   const ascanRef = useRef(null)
   const defectCountRef = useRef(0)
+  const lastCreditRef = useRef(0)
+
+  const handleConsumed = useCallback((count) => {
+    lastCreditRef.current += count
+    if (lastCreditRef.current >= CREDIT_LOW_WATERMARK) {
+      wsService.forceReplenishCredit()
+      lastCreditRef.current = 0
+    }
+  }, [])
 
   const handleAscanData = useCallback((data) => {
     if (cscanRef.current) {
@@ -40,10 +52,13 @@ export default function Dashboard() {
       peakAmplitude: data.peakAmplitude,
       totalScanDistance: Math.max(prev.totalScanDistance, data.encoderX),
       defectCount: defectCountRef.current,
+      queueLen: wsService.getQueueLength(),
     }))
   }, [])
 
   useEffect(() => {
+    wsService.setCreditParams(CREDIT_WINDOW, CREDIT_LOW_WATERMARK)
+
     const unsubAscan = wsService.onAscanData(handleAscanData)
     const unsubConn = wsService.onConnectionChange(setConnected)
     wsService.connect()
@@ -82,13 +97,13 @@ export default function Dashboard() {
           <span>{connected ? '已连接' : '未连接'}</span>
         </div>
         <div className="dashboard-device">
-          设备: PAUT-64-128 | 通道: 64 | 频率: 5MHz
+          设备: PAUT-64-128 | 通道: 64 | 频率: 5MHz | 背压窗口: {CREDIT_WINDOW}
         </div>
       </header>
 
       <div className="dashboard-main" ref={containerRef}>
         <div className="dashboard-cscan">
-          <CScanHeatmap ref={cscanRef} width={cscanW} height={cscanH} />
+          <CScanHeatmap ref={cscanRef} width={cscanW} height={cscanH} onConsumed={handleConsumed} />
         </div>
         <div className="dashboard-right">
           <div className="dashboard-ascan">
@@ -115,6 +130,10 @@ export default function Dashboard() {
             <div className="param-row">
               <span className="param-label">缺陷计数</span>
               <span className="param-value defect">{params.defectCount}</span>
+            </div>
+            <div className="param-row">
+              <span className="param-label">WS队列</span>
+              <span className="param-value">{params.queueLen}</span>
             </div>
           </div>
         </div>

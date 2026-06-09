@@ -14,7 +14,7 @@ public class PautTcpHandler extends SimpleChannelInboundHandler<PautMessage> {
 
     @Override
     protected void channelRead0(ChannelHandlerContext ctx, PautMessage msg) throws Exception {
-        bridge.broadcastAscan(msg);
+        bridge.enqueueAscan(msg);
     }
 
     @Override

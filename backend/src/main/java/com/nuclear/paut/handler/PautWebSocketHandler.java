@@ -1,5 +1,7 @@
 package com.nuclear.paut.handler;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.nuclear.paut.service.DataBridgeService;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
@@ -33,8 +35,23 @@ public class PautWebSocketHandler extends SimpleChannelInboundHandler<WebSocketF
     protected void channelRead0(ChannelHandlerContext ctx, WebSocketFrame frame) throws Exception {
         if (frame instanceof TextWebSocketFrame textFrame) {
             String text = textFrame.text();
-            if ("ping".equalsIgnoreCase(text)) {
-                ctx.writeAndFlush(new TextWebSocketFrame("pong"));
+            try {
+                JsonObject json = JsonParser.parseString(text).getAsJsonObject();
+                String type = json.has("type") ? json.get("type").getAsString() : "";
+
+                if ("credit".equals(type)) {
+                    int windowSize = json.has("windowSize") ? json.get("windowSize").getAsInt() : 0;
+                    if (windowSize > 0) {
+                        bridge.addCredit(ctx, windowSize);
+                        logger.debug("Received credit from {}: windowSize={}", ctx.channel().id().asShortText(), windowSize);
+                    }
+                } else if ("ping".equals(type)) {
+                    ctx.writeAndFlush(new TextWebSocketFrame("{\"type\":\"pong\"}"));
+                }
+            } catch (Exception e) {
+                if ("ping".equalsIgnoreCase(text)) {
+                    ctx.writeAndFlush(new TextWebSocketFrame("{\"type\":\"pong\"}"));
+                }
             }
         } else if (frame instanceof PingWebSocketFrame) {
             ctx.writeAndFlush(new PongWebSocketFrame(frame.content().retain()));

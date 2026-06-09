@@ -8,6 +8,14 @@ class WebSocketService {
     this.baseDelay = 1000
     this.shouldReconnect = true
     this.reconnectTimer = null
+
+    this.creditWindow = 64
+    this.creditLowWatermark = 16
+    this.consumedCount = 0
+    this.creditReplenishTimer = null
+    this.maxPendingQueueSize = 512
+    this.pendingQueue = []
+    this.queueDrainCallbacks = []
   }
 
   connect() {
@@ -20,6 +28,8 @@ class WebSocketService {
 
     this.ws.onopen = () => {
       this.reconnectAttempts = 0
+      this.consumedCount = 0
+      this._sendCredit(this.creditWindow)
       this._notifyConnection(true)
     }
 
@@ -38,9 +48,55 @@ class WebSocketService {
       try {
         const data = JSON.parse(event.data)
         if (data.type === 'ascan') {
-          this.ascanCallbacks.forEach((cb) => cb(data))
+          this._handleAscan(data)
         }
       } catch {}
+    }
+  }
+
+  _handleAscan(data) {
+    if (this.pendingQueue.length < this.maxPendingQueueSize) {
+      this.pendingQueue.push(data)
+    }
+
+    this.consumedCount++
+
+    if (this.consumedCount >= this.creditLowWatermark) {
+      this._sendCredit(this.consumedCount)
+      this.consumedCount = 0
+    }
+
+    this._drainQueue()
+  }
+
+  _drainQueue() {
+    if (this.pendingQueue.length === 0) return
+
+    const batch = this.pendingQueue.splice(0, this.pendingQueue.length)
+    for (let i = 0; i < this.ascanCallbacks.length; i++) {
+      for (let j = 0; j < batch.length; j++) {
+        this.ascanCallbacks[i](batch[j])
+      }
+    }
+  }
+
+  _sendCredit(windowSize) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: 'credit', windowSize }))
+    }
+  }
+
+  setCreditParams(windowSize, lowWatermark) {
+    this.creditWindow = windowSize
+    this.creditLowWatermark = lowWatermark
+  }
+
+  forceReplenishCredit() {
+    if (this.consumedCount > 0) {
+      this._sendCredit(this.consumedCount)
+      this.consumedCount = 0
+    } else {
+      this._sendCredit(this.creditLowWatermark)
     }
   }
 
@@ -83,6 +139,10 @@ class WebSocketService {
     if (this.ws) {
       this.ws.close()
     }
+  }
+
+  getQueueLength() {
+    return this.pendingQueue.length
   }
 }
 

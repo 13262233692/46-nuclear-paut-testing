@@ -76,7 +76,7 @@ public class PautSimulator {
                     hasDefect = random.nextDouble() < 0.3;
                     defectCenter = hasDefect ? random.nextInt(SAMPLE_COUNT / 4, SAMPLE_COUNT * 3 / 4) : 0;
                     defectWidth = hasDefect ? random.nextInt(5, 20) : 0;
-                    defectAmplitude = hasDefect ? random.nextDouble() * 30000 + 20000 : 0;
+                    defectAmplitude = hasDefect ? random.nextInt(20000, 50000) : 0;
                 }
 
                 Thread.sleep(FRAME_INTERVAL_MS);
